@@ -1,7 +1,7 @@
 // Service worker: guarda la app para abrirla sin internet.
 // Las llamadas a /api/* no se cachean aquí: las ventas viven en IndexedDB
 // y el resumen se guarda desde js/api.js.
-const VERSION = 'tiendita-v1';
+const VERSION = 'tiendita-v3';
 const APP_SHELL = [
   './',
   './index.html',

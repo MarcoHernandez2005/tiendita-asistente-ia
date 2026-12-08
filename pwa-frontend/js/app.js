@@ -39,12 +39,15 @@ function pintarProductos() {
   const lista = productos.filter((p) => !q || p.nombre.toLowerCase().includes(q) || p.codigo_barras?.includes(q));
   $('#productos').innerHTML =
     lista
-      .map(
-        (p) => `<button class="producto" data-id="${p.producto_id}">
-          <span>${esc(p.nombre)}</span><strong>${dinero.format(p.precio_venta)}</strong>
-        </button>`
-      )
-      .join('') || '<p class="vacio">Sin resultados</p>';
+      .map((p) => {
+        const n = carrito.get(p.producto_id);
+        return `<button class="producto" data-id="${p.producto_id}" ${n ? 'data-en-carrito' : ''}>
+          <span>${esc(p.nombre)}</span>
+          <span class="precio num">${dinero.format(p.precio_venta)}</span>
+          ${n ? `<span class="badge num" aria-label="${n} en el carrito">${n}</span>` : ''}
+        </button>`;
+      })
+      .join('') || '<p class="vacio" style="grid-column:1/-1">Sin resultados</p>';
 }
 
 $('#buscar').addEventListener('input', pintarProductos);
@@ -68,6 +71,7 @@ function agregar(id, delta) {
   if (n <= 0) carrito.delete(id);
   else carrito.set(id, n);
   pintarCarrito();
+  pintarProductos();
 }
 
 function itemsCarrito() {
@@ -84,12 +88,12 @@ function pintarCarrito() {
       .map(
         (i) => `<li>
           <span class="nombre">${esc(i.nombre)}</span>
-          <span class="cant">
+          <span class="stepper">
             <button data-id="${i.producto_id}" data-d="-1" aria-label="Quitar uno">−</button>
-            <b>${i.cantidad}</b>
+            <b class="num">${i.cantidad}</b>
             <button data-id="${i.producto_id}" data-d="1" aria-label="Agregar uno">+</button>
           </span>
-          <span class="sub">${dinero.format(i.cantidad * i.precio_venta)}</span>
+          <span class="sub num">${dinero.format(i.cantidad * i.precio_venta)}</span>
         </li>`
       )
       .join('') || '<li class="vacio">Toca un producto para agregarlo</li>';
@@ -129,9 +133,11 @@ async function pintarVentas() {
   $('#lista-ventas').innerHTML =
     ventas
       .map(
-        (v) => `<li>
-          <span>${hora.format(new Date(v.fecha))} · ${esc(v.metodo_pago)} · ${v.items.reduce((s, i) => s + i.cantidad, 0)} art.</span>
-          <strong>${dinero.format(v.total)}</strong>
+        (v) => `<li class="fila">
+          <div class="texto">
+            <span class="titulo num">${dinero.format(v.total)}</span>
+            <span class="meta">${hora.format(new Date(v.fecha))} · ${esc(v.metodo_pago)} · ${v.items.reduce((s, i) => s + i.cantidad, 0)}&nbsp;art.</span>
+          </div>
           <span class="chip ${v.sincronizada ? 'ok' : 'pend'}">${v.sincronizada ? 'Enviada' : 'Pendiente'}</span>
         </li>`
       )
@@ -144,23 +150,27 @@ async function pintarResumen() {
   cont.innerHTML = '<p class="vacio">Cargando…</p>';
   try {
     const { datos, actualizado, desdeCache } = await obtenerResumen();
+    const fila = (titulo, meta, valor) => `<li class="fila">
+        <div class="texto"><span class="titulo">${esc(titulo)}</span><span class="meta">${meta}</span></div>
+        <span class="valor num">${valor}</span>
+      </li>`;
     cont.innerHTML = `
       ${desdeCache ? `<p class="aviso">Sin conexión. Datos del ${hora.format(new Date(actualizado))}</p>` : ''}
       <div class="kpis">
-        <div><small>Ventas hoy</small><b>${dinero.format(datos.ventas_hoy)}</b></div>
-        <div><small>Efectivo en caja</small><b>${dinero.format(datos.efectivo_caja)}</b></div>
-        <div><small>Pagos digitales</small><b>${dinero.format(datos.pagos_digitales)}</b></div>
+        <div class="kpi hero"><small>Ventas hoy</small><b class="num">${dinero.format(datos.ventas_hoy)}</b></div>
+        <div class="kpi"><small>Efectivo en caja</small><b class="num">${dinero.format(datos.efectivo_caja)}</b></div>
+        <div class="kpi"><small>Pagos digitales</small><b class="num">${dinero.format(datos.pagos_digitales)}</b></div>
       </div>
-      <h3>Stock bajo</h3>
+      <div class="section-head"><h2>Stock bajo</h2></div>
       <ul class="lista">${
         datos.stock_bajo
-          .map((s) => `<li><span>${esc(s.nombre)}</span><span>Quedan ${s.stock_actual}</span><strong>Pedir ${s.sugerencia_pedir}</strong></li>`)
-          .join('') || '<li class="vacio">Todo bien</li>'
+          .map((s) => fila(s.nombre, `Quedan ${s.stock_actual}`, `Pedir ${s.sugerencia_pedir}`))
+          .join('') || '<li class="vacio">Todo bien, no falta nada</li>'
       }</ul>
-      <h3>Fiados pendientes</h3>
+      <div class="section-head"><h2>Fiados pendientes</h2></div>
       <ul class="lista">${
         datos.fiados_pendientes
-          .map((f) => `<li><span>${esc(f.cliente)}</span><span>${f.dias} días</span><strong>${dinero.format(f.total_deuda)}</strong></li>`)
+          .map((f) => fila(f.cliente, `Hace ${f.dias} ${f.dias === 1 ? 'día' : 'días'}`, dinero.format(f.total_deuda)))
           .join('') || '<li class="vacio">Nadie debe</li>'
       }</ul>`;
   } catch {
@@ -173,7 +183,8 @@ $('#recargar-resumen').addEventListener('click', pintarResumen);
 async function actualizarEstado() {
   const n = (await ventasPendientes()).length;
   $('#estado-red').textContent = navigator.onLine ? 'En línea' : 'Sin conexión';
-  $('#estado-red').className = navigator.onLine ? 'online' : 'offline';
+  $('#sync').textContent = n ? `Enviar (${n})` : 'Enviar';
+  $('#estado').dataset.red = navigator.onLine ? 'on' : 'off';
   $('#pendientes').textContent = n ? `${n} por enviar` : 'Todo enviado';
   $('#sync').disabled = n === 0;
 }

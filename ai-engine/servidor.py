@@ -5,7 +5,7 @@ import requests
 import os
 
 # 1. CONFIGURACIÓN DE GEMINI (Pega tu clave AQ. entre las comillas)
-GEMINI_API_KEY = "AQ.Ab8RN6LGHYC54bY-lEhZ72uxBjiF48I00Ryky9x1hf-1klofTQ" 
+GEMINI_API_KEY = "AQUI VA EL TOKEN DE GEMINI, PERO OBVIO EL MIO NO " 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 # 2. TOKEN DE META

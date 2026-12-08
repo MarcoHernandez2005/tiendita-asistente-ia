@@ -1,21 +1,18 @@
 from fastapi import FastAPI, Request, Response, Query
 import uvicorn
-import google.generativeai as genai
+from google import genai
 import requests
 import os
 
-# 1. CONFIGURACIÓN DE GEMINI (Pon aquí tu API KEY)
-GEMINI_API_KEY = AQ.Ab8RN6Kr29iaY4Efwg5Se8tmJwNvyRupMTyQER_8JejNRORg6Q 
-genai.configure(api_key=GEMINI_API_KEY)
-modelo = genai.GenerativeModel('gemini-1.5-flash')
+# 1. CONFIGURACIÓN DE GEMINI (Pega tu clave AQ. entre las comillas)
+GEMINI_API_KEY = "AQ.Ab8RN6LGHYC54bY-lEhZ72uxBjiF48I00Ryky9x1hf-1klofTQ" 
+client = genai.Client(api_key=GEMINI_API_KEY)
 
-# 2. TOKEN DE META (Para poder descargar las fotos y audios)
-# Ve a tu panel de Meta, en API Setup, y copia el "Token de acceso temporal"
-META_ACCESS_TOKEN = EAGlCYdBkv9QBTClXMi1Kz7BfvHOQIVqBxOUgwJxaWsrhTnX8yXvOHQUMtIinrv5jIvX30RZC3aPOCliA01Qve92FObhYIEgfNhPUkd3EdQp8ZBmFXUeVMv8csYbcewZCuv5MMueSeTMD0JHwFk8BPZC9jJZCZBrwyqsxpchQn4kc9gn9oldaKov4VImvV9xgZDZD
+# 2. TOKEN DE META
+META_ACCESS_TOKEN = "EAGlCYdBkv9QBTHHkYhQuQrZAkFZANZAYvUeYpszSYyEr4yge5MondDd1crA2QmxuB293S7Wnr03jZCeDIP15u5tkDYYMteXDVCyxeWSDK4m4M0BkJs2Kner1fCZAPtcykIZCxL4txZBkkWEmeMvqU0ZAxXJjGvaq2ZAwinJ1b9knaZAZA8eZBLxiLvbuGShx5NF95AZDZD"
 
 app = FastAPI()
 
-# EL PROMPT QUE USARÁ LA IA (Basado en tu prompts.md)
 PROMPT_SISTEMA = """
 Eres un asistente experto en contabilidad para tiendas de abarrotes en México. 
 Analiza la imagen o el audio y extrae los datos financieros del día.
@@ -29,7 +26,6 @@ Devuelve EXCLUSIVAMENTE un JSON válido con esta estructura, sin texto extra:
 Si no tiene datos de negocio, devuelve: {"error": "fuera_de_alcance"}
 """
 
-# RUTA DE VERIFICACIÓN
 @app.get("/webhook")
 async def verify_webhook(
     hub_mode: str = Query(None, alias="hub.mode"),
@@ -40,44 +36,46 @@ async def verify_webhook(
         return Response(content=hub_challenge, media_type="text/plain")
     return Response(status_code=403)
 
-# FUNCIÓN PARA DESCARGAR DE META Y PASAR A GEMINI
 def procesar_media_con_ia(media_id, tipo):
-    print(f"⬇️ Descargando {tipo} desde Meta...")
+    print(f"Descargando {tipo} desde Meta...")
     
-    # 1. Obtener la URL del archivo usando el media_id
     url_meta = f"https://graph.facebook.com/v25.0/{media_id}"
     headers = {"Authorization": f"Bearer {META_ACCESS_TOKEN}"}
     respuesta = requests.get(url_meta, headers=headers)
     
     if respuesta.status_code != 200:
-        return {"error": "No se pudo obtener la URL de Meta"}
+        print("Error al obtener URL de Meta:", respuesta.text)
+        return
 
     url_descarga = respuesta.json().get("url")
-    
-    # 2. Descargar el archivo real
     archivo = requests.get(url_descarga, headers=headers)
-    nombre_archivo = f"temp_{media_id}.{'jpg' if tipo == 'image' else 'ogg'}"
+    
+    extension = 'jpg' if tipo == 'image' else 'ogg'
+    nombre_archivo = f"temp_{media_id}.{extension}"
     
     with open(nombre_archivo, "wb") as f:
         f.write(archivo.content)
     
-    print(f"✅ Archivo guardado como {nombre_archivo}. Enviando a Gemini...")
+    print(f" Archivo guardado. Enviando a Gemini...")
 
-    # 3. Subir el archivo a Gemini y pedir el análisis
-    archivo_gemini = genai.upload_file(path=nombre_archivo)
-    
-    # 4. Generar la respuesta
-    respuesta_ia = modelo.generate_content([PROMPT_SISTEMA, archivo_gemini])
-    
-    print("\n--- RESULTADO DE LA IA ---")
-    print(respuesta_ia.text)
-    print("--------------------------\n")
-    
-    # Borramos el archivo temporal para no llenar la compu
-    os.remove(nombre_archivo)
-    return respuesta_ia.text
+    try:
+        # Usamos la librería nueva
+        archivo_gemini = client.files.upload(file=nombre_archivo)
+        
+        respuesta_ia = client.models.generate_content(
+            model='gemini-3.8-flash',
+            contents=[PROMPT_SISTEMA, archivo_gemini]
+        )
+        
+        print("\n--- RESULTADO DE LA IA ---")
+        print(respuesta_ia.text)
+        print("--------------------------\n")
+    except Exception as e:
+        print(f"Error con Gemini: {e}")
+    finally:
+        if os.path.exists(nombre_archivo):
+            os.remove(nombre_archivo)
 
-# RUTA PARA RECIBIR MENSAJES
 @app.post("/webhook")
 async def receive_message(request: Request):
     body = await request.json()
@@ -93,13 +91,9 @@ async def receive_message(request: Request):
             tipo_mensaje = mensaje["type"]
             
             if tipo_mensaje == "image":
-                media_id = mensaje["image"]["id"]
-                procesar_media_con_ia(media_id, "image")
-
+                procesar_media_con_ia(mensaje["image"]["id"], "image")
             elif tipo_mensaje == "audio":
-                media_id = mensaje["audio"]["id"]
-                procesar_media_con_ia(media_id, "audio")
-
+                procesar_media_con_ia(mensaje["audio"]["id"], "audio")
             elif tipo_mensaje == "text":
                 print(f"Texto recibido: {mensaje['text']['body']}")
 

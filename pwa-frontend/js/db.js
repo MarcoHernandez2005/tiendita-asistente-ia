@@ -1,24 +1,32 @@
-// IndexedDB: ventas offline + caché del resumen.
+// IndexedDB: ventas offline, catálogo de productos y caché del resumen.
 // Cada venta se guarda con los campos de API_CONTRACT.md §2 (client_tx_id, total,
 // metodo_pago, fecha, items[{producto_id, cantidad}]) más dos campos locales:
 // tienda_id (va en la raíz del envío) y sincronizada (no se envía).
 
 const DB_NAME = 'tiendita';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const VENTAS = 'ventas';
 const CACHE = 'cache';
+const PRODUCTOS = 'productos';
 
 let dbPromise;
 
 function openDB() {
   dbPromise ??= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = (e) => {
       const db = req.result;
-      // client_tx_id es la llave primaria: una venta no puede quedar guardada dos veces.
-      const ventas = db.createObjectStore(VENTAS, { keyPath: 'client_tx_id' });
-      ventas.createIndex('sincronizada', 'sincronizada');
-      db.createObjectStore(CACHE);
+      // Por versión, para no borrar las ventas de quien ya tenía la app instalada.
+      if (e.oldVersion < 1) {
+        // client_tx_id es la llave primaria: una venta no puede quedar guardada dos veces.
+        const ventas = db.createObjectStore(VENTAS, { keyPath: 'client_tx_id' });
+        ventas.createIndex('sincronizada', 'sincronizada');
+        db.createObjectStore(CACHE);
+      }
+      if (e.oldVersion < 2) {
+        const productos = db.createObjectStore(PRODUCTOS, { keyPath: 'producto_id' });
+        productos.createIndex('codigo_barras', 'codigo_barras');
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -94,3 +102,19 @@ export async function marcarSincronizadas(ids) {
 
 export const cacheSet = (key, value) => run(CACHE, 'readwrite', (s) => s.put(value, key));
 export const cacheGet = (key) => run(CACHE, 'readonly', (s) => s.get(key));
+
+export const leerProductos = () => run(PRODUCTOS, 'readonly', (s) => s.getAll());
+
+/** Reemplaza el catálogo completo en una sola transacción. */
+export async function guardarProductos(lista) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(PRODUCTOS, 'readwrite');
+    const s = t.objectStore(PRODUCTOS);
+    s.clear();
+    for (const p of lista) s.put(p);
+    t.oncomplete = () => resolve();
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}

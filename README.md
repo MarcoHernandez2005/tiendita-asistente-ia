@@ -8,3 +8,17 @@
 | **Rentabilidad y costos (2026)** | Planes o comisiones recurrentes | Costo por interacción continua | **Corte por lote al cierre** para optimizar llamadas a APIs y proteger márgenes del negocio |
 
 ---
+Repo en construcción:
+```
+  ,-.       _,---._ __  / \
+ /  )    .-'       `./ /   \
+(  (   ,'            `/    /|
+ \  `-"             \'\   / |
+  `.              ,  \ \ /  |
+   /`.          ,'-`----Y   |
+  (            ;        |   '
+  |  ,-.    ,-'         |  /
+  |  | (   |            | /
+  )  |  \  `.___________|/
+  `--'   `--'
+```

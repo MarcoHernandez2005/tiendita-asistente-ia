@@ -1,13 +1,16 @@
-import { CONFIG, METODOS_PAGO, PRODUCTOS_DEMO } from './config.js';
+import { CONFIG, METODOS_PAGO, BOTONES_RAPIDOS, PIN } from './config.js';
 import { guardarVenta, ventasPendientes, todasLasVentas } from './db.js';
 import { sincronizarVentas, obtenerResumen } from './api.js';
+import { cargarCatalogo } from './catalogo.js';
 
 const $ = (sel) => document.querySelector(sel);
 const dinero = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const hora = new Intl.DateTimeFormat('es-MX', { dateStyle: 'short', timeStyle: 'short' });
 
-const productos = PRODUCTOS_DEMO;
+let productos = [];
+let masVendidos = []; // producto_id ordenados por unidades vendidas en este dispositivo
 const carrito = new Map(); // producto_id -> cantidad
+const MAX_RESULTADOS = 40;
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -27,6 +30,8 @@ document.querySelectorAll('[data-tab]').forEach((btn) =>
 );
 
 function mostrarTab(nombre) {
+  if (nombre !== 'resumen') bloquearResumen();
+  else if (!resumenAbierto) return pedirPin();
   document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === nombre));
   document.querySelectorAll('.panel').forEach((p) => (p.hidden = p.id !== `panel-${nombre}`));
   if (nombre === 'ventas') pintarVentas();
@@ -34,9 +39,41 @@ function mostrarTab(nombre) {
 }
 
 // ---------- Vender ----------
+const porId = (id) => productos.find((p) => p.producto_id === id);
+
+function buscar(q) {
+  // También por proveedor: el catálogo usa nombres genéricos ("Papas Saladas") y la marca va aparte.
+  return productos.filter(
+    (p) => p.nombre.toLowerCase().includes(q) || p.proveedor.toLowerCase().includes(q) || p.codigo_barras.includes(q)
+  );
+}
+
+// Sin búsqueda: botones rápidos con lo más vendido (o los primeros del catálogo).
+function botonesRapidos() {
+  const top = masVendidos.map(porId).filter(Boolean);
+  for (const p of productos) {
+    if (top.length >= BOTONES_RAPIDOS) break;
+    if (!top.includes(p)) top.push(p);
+  }
+  return top.slice(0, BOTONES_RAPIDOS);
+}
+
+async function calcularMasVendidos() {
+  const unidades = new Map();
+  for (const v of await todasLasVentas())
+    for (const i of v.items) unidades.set(i.producto_id, (unidades.get(i.producto_id) ?? 0) + i.cantidad);
+  masVendidos = [...unidades].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+}
+
 function pintarProductos() {
   const q = $('#buscar').value.trim().toLowerCase();
-  const lista = productos.filter((p) => !q || p.nombre.toLowerCase().includes(q) || p.codigo_barras?.includes(q));
+  const encontrados = q ? buscar(q) : null;
+  const lista = encontrados ? encontrados.slice(0, MAX_RESULTADOS) : botonesRapidos();
+  $('#ayuda-productos').textContent = !productos.length
+    ? 'Cargando catálogo…'
+    : encontrados
+      ? `${encontrados.length} resultado${encontrados.length === 1 ? '' : 's'}${encontrados.length > MAX_RESULTADOS ? ` (se muestran ${MAX_RESULTADOS})` : ''}`
+      : `${masVendidos.length ? 'Más vendidos' : 'Productos'} · busca entre ${productos.length}`;
   $('#productos').innerHTML =
     lista
       .map((p) => {
@@ -54,8 +91,13 @@ $('#buscar').addEventListener('input', pintarProductos);
 $('#buscar').addEventListener('keydown', (e) => {
   // Un lector de código de barras escribe el código y manda Enter.
   if (e.key !== 'Enter') return;
-  const p = productos.find((x) => x.codigo_barras === e.target.value.trim());
-  if (p) {
+  const q = e.target.value.trim();
+  if (!q) return;
+  // Código exacto, o si la búsqueda deja un solo producto.
+  const unico = buscar(q.toLowerCase());
+  const p = productos.find((x) => x.codigo_barras === q) ?? (unico.length === 1 ? unico[0] : null);
+  if (!p) toast('No se encontró ese producto');
+  else {
     agregar(p.producto_id, 1);
     e.target.value = '';
     pintarProductos();
@@ -75,9 +117,9 @@ function agregar(id, delta) {
 }
 
 function itemsCarrito() {
-  return [...carrito].map(([producto_id, cantidad]) => {
-    const p = productos.find((x) => x.producto_id === producto_id);
-    return { producto_id, cantidad, precio_venta: p.precio_venta, nombre: p.nombre };
+  return [...carrito].flatMap(([producto_id, cantidad]) => {
+    const p = porId(producto_id);
+    return p ? [{ producto_id, cantidad, precio_venta: p.precio_venta, nombre: p.nombre }] : [];
   });
 }
 
@@ -116,7 +158,9 @@ $('#cobrar').addEventListener('click', async () => {
   try {
     const venta = await guardarVenta({ tienda_id: CONFIG.TIENDA_ID, metodo_pago: $('#metodo').value, items });
     carrito.clear();
+    await calcularMasVendidos();
     pintarCarrito();
+    pintarProductos();
     toast(`Venta guardada: ${dinero.format(venta.total)}`);
     await actualizarEstado();
     intentarSync();
@@ -157,19 +201,19 @@ async function pintarResumen() {
     cont.innerHTML = `
       ${desdeCache ? `<p class="aviso">Sin conexión. Datos del ${hora.format(new Date(actualizado))}</p>` : ''}
       <div class="kpis">
-        <div class="kpi hero"><small>Ventas hoy</small><b class="num">${dinero.format(datos.ventas_hoy)}</b></div>
-        <div class="kpi"><small>Efectivo en caja</small><b class="num">${dinero.format(datos.efectivo_caja)}</b></div>
-        <div class="kpi"><small>Pagos digitales</small><b class="num">${dinero.format(datos.pagos_digitales)}</b></div>
+        <div class="kpi hero"><small>Ventas hoy</small><b class="num">${dinero.format(datos.ventas_hoy ?? 0)}</b></div>
+        <div class="kpi"><small>Efectivo en caja</small><b class="num">${dinero.format(datos.efectivo_caja ?? 0)}</b></div>
+        <div class="kpi"><small>Pagos digitales</small><b class="num">${dinero.format(datos.pagos_digitales ?? 0)}</b></div>
       </div>
       <div class="section-head"><h2>Stock bajo</h2></div>
       <ul class="lista">${
-        datos.stock_bajo
+        (datos.stock_bajo ?? [])
           .map((s) => fila(s.nombre, `Quedan ${s.stock_actual}`, `Pedir ${s.sugerencia_pedir}`))
           .join('') || '<li class="vacio">Todo bien, no falta nada</li>'
       }</ul>
       <div class="section-head"><h2>Fiados pendientes</h2></div>
       <ul class="lista">${
-        datos.fiados_pendientes
+        (datos.fiados_pendientes ?? [])
           .map((f) => fila(f.cliente, `Hace ${f.dias} ${f.dias === 1 ? 'día' : 'días'}`, dinero.format(f.total_deuda)))
           .join('') || '<li class="vacio">Nadie debe</li>'
       }</ul>`;
@@ -178,6 +222,56 @@ async function pintarResumen() {
   }
 }
 $('#recargar-resumen').addEventListener('click', pintarResumen);
+
+// ---------- PIN del resumen ----------
+// Oculta el dinero de la caja a quien esté del otro lado del mostrador.
+// Se vuelve a pedir al salir de la pestaña, al minimizar la app o tras 2 min sin tocar nada.
+const PIN_INACTIVIDAD_MS = 2 * 60_000;
+let resumenAbierto = false;
+let timerPin;
+
+function pedirPin() {
+  $('#pin-input').value = '';
+  $('#pin-error').hidden = true;
+  $('#pin').showModal();
+  $('#pin-input').focus();
+}
+
+function bloquearResumen() {
+  resumenAbierto = false;
+  clearTimeout(timerPin);
+  $('#resumen').innerHTML = '';
+}
+
+function reiniciarTimerPin() {
+  if (!resumenAbierto) return;
+  clearTimeout(timerPin);
+  timerPin = setTimeout(() => mostrarTab('vender'), PIN_INACTIVIDAD_MS);
+}
+
+$('#pin-form').addEventListener('submit', (e) => {
+  if (e.submitter?.value === 'cancelar') return; // cierra el dialog sin abrir el resumen
+  e.preventDefault();
+  if ($('#pin-input').value !== PIN) {
+    $('#pin-error').hidden = false;
+    $('#pin-input').value = '';
+    $('#pin-input').focus();
+    return;
+  }
+  $('#pin').close();
+  resumenAbierto = true;
+  reiniciarTimerPin();
+  mostrarTab('resumen');
+});
+$('#pin-input').addEventListener('input', (e) => {
+  e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4);
+  $('#pin-error').hidden = true;
+  if (e.target.value.length === 4) $('#pin-form').requestSubmit();
+});
+['pointerdown', 'keydown', 'scroll'].forEach((ev) => document.addEventListener(ev, reiniciarTimerPin, { passive: true }));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && resumenAbierto) mostrarTab('vender');
+});
 
 // ---------- Estado y sincronización ----------
 async function actualizarEstado() {
@@ -217,3 +311,16 @@ if ('serviceWorker' in navigator) {
 pintarProductos();
 pintarCarrito();
 actualizarEstado().then(() => intentarSync());
+
+Promise.all([cargarCatalogo(alActualizarCatalogo), calcularMasVendidos()])
+  .then(([lista]) => alActualizarCatalogo(lista))
+  .catch((err) => {
+    console.error(err);
+    $('#ayuda-productos').textContent = 'No se pudo cargar el catálogo. Conéctate a internet una vez para descargarlo.';
+  });
+
+function alActualizarCatalogo(lista) {
+  productos = lista;
+  pintarProductos();
+  pintarCarrito();
+}

@@ -19,13 +19,11 @@ export const CONFIG = {
 
 export const METODOS_PAGO = ['efectivo', 'tarjeta', 'transferencia'];
 
-// Catálogo de respaldo hasta que el backend exponga productos.
-// producto_id tiene que coincidir con el id de la tabla productos en Supabase.
-export const PRODUCTOS_DEMO = [
-  { producto_id: 1, codigo_barras: '7501055300075', nombre: 'Coca-Cola 600ml', precio_venta: 18.0 },
-  { producto_id: 2, codigo_barras: '7501011115453', nombre: 'Sabritas Original 45g', precio_venta: 19.0 },
-  { producto_id: 3, codigo_barras: '7501000112456', nombre: 'Gansito Marinela', precio_venta: 22.5 },
-  { producto_id: 4, codigo_barras: '7501020515138', nombre: 'Leche Lala 1L', precio_venta: 28.0 },
-  { producto_id: 5, codigo_barras: '7501000111206', nombre: 'Pan Bimbo Blanco', precio_venta: 45.0 },
-  { producto_id: 6, codigo_barras: '0000000000006', nombre: 'Huevo (kg)', precio_venta: 42.0 },
-];
+// Catálogo de productos (copia de /docs/catalogo_productos.json, ver README).
+export const CATALOGO_URL = './data/catalogo_productos.json';
+
+// Cuántos botones rápidos se muestran cuando el buscador está vacío.
+export const BOTONES_RAPIDOS = 12;
+
+// PIN para ver el Resumen. Se cambia con localStorage.setItem('PIN', '4321').
+export const PIN = leer('PIN', '1234');

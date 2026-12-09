@@ -50,14 +50,46 @@ Cualquier respuesta 2xx marca esas ventas como enviadas; si falla, se quedan pen
 
 ## Pestañas
 
-- **Vender:** buscar por nombre o escanear código de barras (el lector escribe el código + Enter), carrito y cobro.
+- **Vender:** botones rápidos con lo más vendido en el dispositivo; el buscador filtra todo el catálogo
+  por nombre o código de barras (el lector escribe el código + Enter), carrito y cobro.
 - **Ventas:** historial local con estado Enviada / Pendiente.
-- **Resumen:** `GET /api/resumen/{tienda_id}`. Sin conexión muestra la última copia guardada.
+- **Resumen:** pide un PIN de 4 dígitos y luego consulta `GET /api/resumen/{tienda_id}`.
+  Sin conexión muestra la última copia guardada. El PIN se vuelve a pedir al salir de la pestaña,
+  al minimizar la app o tras 2 minutos sin actividad.
+
+## Catálogo
+
+`data/catalogo_productos.json` es una copia de `/docs/catalogo_productos.json` (Vercel solo publica
+esta carpeta). **Edita solo el de `/docs`** y después, desde la raíz del repo:
+
+```bash
+./scripts/sync_catalogo.sh          # copia docs/ -> pwa-frontend/data/
+./scripts/sync_catalogo.sh --check  # verifica que estén iguales
+```
+
+Cada producto debe traer su `id`: la PWA lo manda como `producto_id` y `backend/seed.py` inserta
+los productos con ese mismo `id`, así que nunca reordenes ni reutilices ids.
+
+La primera vez que se abre la app el catálogo se descarga y se guarda en IndexedDB (store `productos`);
+después funciona sin internet y, si hay red, se refresca solo.
+
+`producto_id` sale del campo `id` del JSON. Si el JSON no trae `id`, se usa la posición en el archivo
+(el primero es 1), así que el backend debe insertar los productos en ese mismo orden.
+
+## PIN
+
+Por defecto `1234`. Para cambiarlo en un dispositivo: `localStorage.setItem('PIN', '4321')` en la consola.
 
 ## Configuración
 
-`js/config.js`: `TIENDA_ID`, `API_BASE` y el catálogo de respaldo `PRODUCTOS_DEMO`.
-Los `producto_id` del catálogo deben coincidir con los `id` de la tabla `productos` en Supabase.
+`js/config.js`: `TIENDA_ID`, `API_BASE`, `CATALOGO_URL`, número de botones rápidos y PIN.
+
+## Despliegue (Vercel)
+
+1. *Add New Project* → importar el repo → **Root Directory: `pwa-frontend`**, Framework: *Other*, sin build.
+2. En `vercel.json` cambiar `URL-DEL-BACKEND` por el dominio del backend. Vercel reenvía `/api/*`
+   igual que `serve.py`, así la PWA sigue en el mismo origen y no hace falta CORS.
+3. Abrir el enlace `https://…vercel.app` en Chrome de Android → menú → *Instalar app*.
 
 ## Archivos
 
@@ -65,9 +97,12 @@ Los `producto_id` del catálogo deben coincidir con los `id` de la tabla `produc
 |---|---|
 | `index.html`, `styles.css` | Interfaz |
 | `js/app.js` | Lógica de pantallas, carrito y sincronización automática |
-| `js/db.js` | IndexedDB: guardar ventas, pendientes, caché del resumen |
+| `js/db.js` | IndexedDB: ventas, pendientes, catálogo y caché del resumen |
 | `js/api.js` | Llamadas a `/api/ventas/sync` y `/api/resumen/{id}` |
-| `js/config.js` | Tienda, URL del backend, catálogo de respaldo |
+| `js/catalogo.js` | Descarga el catálogo y lo guarda en IndexedDB |
+| `js/config.js` | Tienda, URL del backend, catálogo, PIN |
+| `data/catalogo_productos.json` | Copia del catálogo de `/docs` |
+| `vercel.json` | Reenvío de `/api/*` al backend en producción |
 | `sw.js` | Service worker: deja la app disponible sin internet |
 | `manifest.webmanifest`, `icons/` | Para instalarla en el celular |
 | `serve.py` | Servidor de desarrollo + proxy a la API |

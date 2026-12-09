@@ -37,6 +37,21 @@
 }
 ```
 
+Respuesta:
+
+```json
+{
+  "status": "ok",
+  "procesadas": 1,
+  "insertadas": 1,
+  "duplicadas": 0,
+  "productos_no_encontrados": []
+}
+```
+
+`producto_id` es el `id` de `docs/catalogo_productos.json`. Si alguno no existe en la tienda, la venta
+se guarda igual pero su stock no se descuenta, y el id aparece en `productos_no_encontrados`.
+
 ## 3. Backend -> PWA (Tablero, fiados y sugerencias)
 `GET /api/resumen/1`
 

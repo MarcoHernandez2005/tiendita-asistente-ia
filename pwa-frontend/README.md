@@ -60,11 +60,15 @@ Cualquier respuesta 2xx marca esas ventas como enviadas; si falla, se quedan pen
 ## Catálogo
 
 `data/catalogo_productos.json` es una copia de `/docs/catalogo_productos.json` (Vercel solo publica
-esta carpeta). Si se modifica el de `/docs`, hay que volver a copiarlo:
+esta carpeta). **Edita solo el de `/docs`** y después, desde la raíz del repo:
 
 ```bash
-cp ../docs/catalogo_productos.json data/
+./scripts/sync_catalogo.sh          # copia docs/ -> pwa-frontend/data/
+./scripts/sync_catalogo.sh --check  # verifica que estén iguales
 ```
+
+Cada producto debe traer su `id`: la PWA lo manda como `producto_id` y `backend/seed.py` inserta
+los productos con ese mismo `id`, así que nunca reordenes ni reutilices ids.
 
 La primera vez que se abre la app el catálogo se descarga y se guarda en IndexedDB (store `productos`);
 después funciona sin internet y, si hay red, se refresca solo.

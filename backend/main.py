@@ -100,6 +100,9 @@ def sync_ventas(payload: VentasSyncPayload):
     conn = get_connection()
     insertadas = 0
     duplicadas = 0
+    # producto_id que la PWA mandó pero no existen en la tienda: la venta se guarda igual,
+    # pero el stock no se descuenta. Se reportan para que el desfase de IDs no pase desapercibido.
+    productos_no_encontrados = set()
 
     try:
         with conn:
@@ -144,12 +147,21 @@ def sync_ventas(payload: VentasSyncPayload):
                             """,
                             (item.cantidad, item.producto_id, payload.tienda_id),
                         )
+                        if cur.rowcount == 0:
+                            productos_no_encontrados.add(item.producto_id)
+
+        if productos_no_encontrados:
+            print(
+                f"[sync] tienda {payload.tienda_id}: producto_id sin coincidencia "
+                f"{sorted(productos_no_encontrados)}"
+            )
 
         return {
             "status": "ok",
             "procesadas": len(payload.ventas),
             "insertadas": insertadas,
             "duplicadas": duplicadas,
+            "productos_no_encontrados": sorted(productos_no_encontrados),
         }
     finally:
         conn.close()

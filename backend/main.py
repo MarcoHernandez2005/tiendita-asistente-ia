@@ -73,6 +73,9 @@ def consultar_stock_bajo(cur, tienda_id: int):
         for row in cur.fetchall()
     ]
 
+def normalizar_cliente(nombre: str) -> str:
+    limpio = " ".join(nombre.strip().split())
+    return limpio.title() if limpio else ""
 
 # ---------- Modelos Pydantic ----------
 
@@ -243,7 +246,8 @@ def sync_ventas(payload: VentasSyncPayload):
                             (venta_id, item.producto_id, item.cantidad, subtotal),
                         )
 
-                    if metodo == "fiado" and venta.cliente_nombre and venta.cliente_nombre.strip():
+                    cliente_norm = normalizar_cliente(venta.cliente_nombre or "")
+                    if metodo == "fiado" and cliente_norm:
                         cur.execute(
                             """
                             INSERT INTO fiados (
@@ -253,7 +257,7 @@ def sync_ventas(payload: VentasSyncPayload):
                             """,
                             (
                                 payload.tienda_id,
-                                venta.cliente_nombre.strip(),
+                                cliente_norm,
                                 venta.total,
                                 fecha_naive,
                             ),
@@ -326,6 +330,9 @@ def registrar_corte_lote(payload: CorteLotePayload):
                 corte_id = cur.fetchone()["id"]
 
                 for fiado in payload.fiados:
+                    cliente_norm = normalizar_cliente(fiado.cliente)
+                    if not cliente_norm:
+                        continue
                     cur.execute(
                         """
                         INSERT INTO fiados (
@@ -333,7 +340,7 @@ def registrar_corte_lote(payload: CorteLotePayload):
                         )
                         VALUES (%s, %s, %s, FALSE, %s);
                         """,
-                        (tienda_id, fiado.cliente, fiado.monto, ahora_cdmx),
+                        (tienda_id, cliente_norm, fiado.monto, ahora_cdmx),
                     )
 
                 stock_bajo = consultar_stock_bajo(cur, tienda_id)
@@ -397,18 +404,18 @@ def obtener_resumen(tienda_id: int):
 
             stock_bajo = consultar_stock_bajo(cur, tienda_id)
 
-            # Fiados pendientes agrupados por cliente
+            # Fiados pendientes agrupados sin distinguir mayúsculas/espacios
             cur.execute(
                 """
                 SELECT
                     MIN(id) AS id,
-                    cliente_nombre AS cliente,
+                    MIN(TRIM(REGEXP_REPLACE(cliente_nombre, '[[:space:]]+', ' ', 'g'))) AS cliente,
                     SUM(monto) AS total_deuda,
                     GREATEST(0, (%s - MIN(fecha_registro)::date))::int AS dias
                 FROM fiados
                 WHERE tienda_id = %s
                   AND COALESCE(pagado, FALSE) = FALSE
-                GROUP BY cliente_nombre
+                GROUP BY LOWER(TRIM(REGEXP_REPLACE(cliente_nombre, '[[:space:]]+', ' ', 'g')))
                 ORDER BY total_deuda DESC;
                 """,
                 (hoy_cdmx, tienda_id),
@@ -416,7 +423,7 @@ def obtener_resumen(tienda_id: int):
             fiados_pendientes = [
                 {
                     "id": int(row["id"]),
-                    "cliente": row["cliente"],
+                    "cliente": normalizar_cliente(row["cliente"]),
                     "total_deuda": float(row["total_deuda"]),
                     "dias": int(row["dias"]),
                 }
@@ -454,7 +461,8 @@ def pagar_fiado(fiado_id: int):
                     UPDATE fiados
                     SET pagado = TRUE
                     WHERE tienda_id = %s
-                      AND cliente_nombre = %s
+                      AND LOWER(TRIM(REGEXP_REPLACE(cliente_nombre, '[[:space:]]+', ' ', 'g'))) =
+                          LOWER(TRIM(REGEXP_REPLACE(%s, '[[:space:]]+', ' ', 'g')))
                       AND COALESCE(pagado, FALSE) = FALSE;
                     """,
                     (tienda_id, cliente_nombre),
@@ -464,7 +472,7 @@ def pagar_fiado(fiado_id: int):
         return {
             "status": "ok",
             "fiado_id": fiado_id,
-            "cliente": cliente_nombre,
+            "cliente": normalizar_cliente(cliente_nombre),
             "pagado": True,
             "registros_liquidados": liquidados,
         }

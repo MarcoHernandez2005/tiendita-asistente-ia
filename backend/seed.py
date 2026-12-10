@@ -34,7 +34,7 @@ def main():
                     VALUES (%s, %s, %s, %s, %s)
                     ON CONFLICT (id) DO NOTHING;
                     """,
-                    (1, "Tiendita La Esquina", "Don Pepe", "5215512345678", "1234"),
+                    (1, "Tiendita La Esquina", "Don Pepe", "5215573676213", "1234"),
                 )
                 cur.execute(
                     """

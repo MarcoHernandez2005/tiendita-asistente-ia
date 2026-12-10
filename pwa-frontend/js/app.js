@@ -1,6 +1,6 @@
 import { CONFIG, METODOS_PAGO, BOTONES_RAPIDOS } from './config.js';
 import { guardarVenta, ventasPendientes, todasLasVentas } from './db.js';
-import { sincronizarVentas, obtenerResumen, pagarFiado, validarPin } from './api.js';
+import { sincronizarVentas, obtenerResumen, pagarFiado, validarPin, despertarBackend } from './api.js';
 import { cargarCatalogo } from './catalogo.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -214,8 +214,13 @@ async function pintarVentas() {
 async function pintarResumen() {
   const cont = $('#resumen');
   cont.innerHTML = '<p class="vacio">Cargando…</p>';
+  // Si tarda, casi seguro es Render despertando.
+  const lento = setTimeout(() => {
+    if (cont.querySelector('.vacio')) cont.innerHTML = '<p class="vacio">Despertando el servidor, puede tardar hasta 1 minuto…</p>';
+  }, 4000);
   try {
     const { datos, actualizado, desdeCache } = await obtenerResumen();
+    clearTimeout(lento);
     const fila = (titulo, meta, valor) => `<li class="fila">
         <div class="texto"><span class="titulo">${esc(titulo)}</span><span class="meta">${meta}</span></div>
         <span class="valor num">${valor}</span>
@@ -240,6 +245,7 @@ async function pintarResumen() {
           .join('') || '<li class="vacio">Nadie debe</li>'
       }</ul>`;
   } catch {
+    clearTimeout(lento);
     cont.innerHTML = '<p class="vacio">No hay conexión y todavía no hay un resumen guardado.</p>';
   }
 }
@@ -382,6 +388,7 @@ if ('serviceWorker' in navigator) {
 }
 pintarProductos();
 pintarCarrito();
+if (navigator.onLine) despertarBackend();
 actualizarEstado().then(() => syncVentas());
 
 Promise.all([cargarCatalogo(alActualizarCatalogo), calcularMasVendidos()])

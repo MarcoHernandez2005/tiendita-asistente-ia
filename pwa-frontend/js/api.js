@@ -2,7 +2,8 @@
 import { CONFIG, PIN } from './config.js';
 import { ventasPendientes, marcarSincronizadas, cacheGet, cacheSet } from './db.js';
 
-const TIMEOUT_MS = 10_000;
+// Render Free tarda ~50 s en despertar tras 15 min sin uso: se espera hasta 70 s.
+const TIMEOUT_MS = 70_000;
 
 export class HttpError extends Error {
   constructor(status, path) {
@@ -11,9 +12,9 @@ export class HttpError extends Error {
   }
 }
 
-export async function pedir(path, opts = {}) {
+export async function pedir(path, { timeout = TIMEOUT_MS, ...opts } = {}) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
     const res = await fetch(CONFIG.API_BASE + path, {
       ...opts,
@@ -65,6 +66,9 @@ export function sincronizarVentas() {
   });
   return sincronizando;
 }
+
+/** GET /health al abrir la app, para que Render vaya despertando mientras el tendero vende. */
+export const despertarBackend = () => pedir('/health').catch(() => {});
 
 /** GET /api/productos/{tienda_id}. Acepta un arreglo o { productos: [...] }. */
 export async function obtenerProductos(tiendaId = CONFIG.TIENDA_ID) {
@@ -121,7 +125,11 @@ async function validarPinLocal(pin, tiendaId) {
  */
 export async function validarPin(pin, tiendaId = CONFIG.TIENDA_ID) {
   try {
-    const r = await pedir('/api/auth/pin', { method: 'POST', body: JSON.stringify({ tienda_id: tiendaId, pin }) });
+    const r = await pedir('/api/auth/pin', {
+      method: 'POST',
+      body: JSON.stringify({ tienda_id: tiendaId, pin }),
+      timeout: 8_000, // si Render está dormido no se hace esperar al tendero: se valida local
+    });
     const valido = !(r && (r.valido === false || r.valid === false || r.ok === false));
     if (valido) {
       try {

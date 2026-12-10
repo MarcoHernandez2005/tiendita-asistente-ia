@@ -83,6 +83,12 @@ Si el backend no responde la primera vez, se usa `data/catalogo_productos.json` 
 `producto_id` sale del campo `id` del JSON. Si el JSON no trae `id`, se usa la posición en el archivo
 (el primero es 1), así que el backend debe insertar los productos en ese mismo orden.
 
+## Render Free (servidor dormido)
+
+Tras 15 min sin uso el backend tarda ~50 s en despertar. La PWA hace `GET /health` al abrirse para
+irlo despertando, espera hasta 70 s por respuesta (el Resumen avisa "Despertando el servidor…")
+y el PIN solo espera 8 s antes de validarse localmente. Las ventas nunca se pierden: quedan pendientes.
+
 ## PIN
 
 Lo valida el backend: `POST /api/auth/pin` con `{ "tienda_id": 1, "pin": "1234" }`.

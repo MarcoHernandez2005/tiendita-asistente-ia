@@ -2,6 +2,10 @@
 // con la variable de entorno VITE_API_URL (link HTTPS del backend).
 // Sin dependencias: solo Node >= 18.
 import { cpSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+process.chdir(dirname(fileURLToPath(import.meta.url))); // rutas relativas a pwa-frontend/
 
 const ARCHIVOS = ['index.html', 'styles.css', 'sw.js', 'manifest.webmanifest', 'icons', 'js', 'data'];
 const OUT = 'dist';

@@ -51,6 +51,9 @@ Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de Wha
 
 
 
+* **Backend API (Render):** `https://tiendita-backend-api.onrender.com`
+* **PWA Offline-First (Vercel/Netlify):** `[Pendiente URL pública de la PWA — Darshan]`
+* **Formato de cierre:** Presentación en vivo (video grabado descartado).
 
 ---
 Repo en construcción:

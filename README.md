@@ -1,3 +1,5 @@
+**Bot WhatsApp (chat):** [+5215573676213](https://wa.me/5215573676213)
+
 ## Problema y Viabilidad
 
 Las tienditas manejan ventas rápidas, fiados, pagos a proveedores y zonas con señal inestable. Depender de internet constante o capturar cierres manuales uno por uno retrasa la operación diaria.
@@ -12,7 +14,7 @@ Las tienditas manejan ventas rápidas, fiados, pagos a proveedores y zonas con s
 | **Costo operativo** | Planes o comisiones por funciones | Costo por interacción continua | **Corte por lote al cierre** para concentrar llamadas de IA/API y cuidar los márgenes de la tienda |
 
 ### Viabilidad con Tarifas de Meta (Octubre 2026)
-Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de WhatsApp Cloud API. Al consolidar el cierre en **cortes por lote** y enviar **una sola respuesta consolidada** (resumen guardado, alerta de stock bajo con sugerencia de pedido y enlace a la PWA), se reduce el volumen de mensajes salientes y el modelo resulta viable para comercios de margen ajustado[cite: 11, 12].
+Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de WhatsApp Cloud API. Al consolidar el cierre en **cortes por lote** y enviar **una sola respuesta consolidada** (resumen guardado, alerta de stock bajo con sugerencia de pedido y enlace a la PWA), se reduce el volumen de mensajes salientes y el modelo resulta viable para comercios de margen ajustado.
 
 ---
 

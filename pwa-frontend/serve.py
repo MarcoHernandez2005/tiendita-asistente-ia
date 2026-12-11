@@ -65,6 +65,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._proxy()
         self.send_error(405)
 
+    do_PATCH = do_POST  # PATCH /api/fiados/{id}/pagar
+
 
 def main():
     p = argparse.ArgumentParser()

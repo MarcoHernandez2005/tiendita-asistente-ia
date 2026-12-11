@@ -40,6 +40,11 @@
             <span>Total</span>
             <strong id="total" class="num">$0.00</strong>
           </div>
+          <div id="fiado-cliente" class="fiado-cliente" hidden>
+            <input id="cliente" type="text" placeholder="¿A quién se le fía?" autocomplete="off"
+              list="clientes" enterkeyhint="done" maxlength="60" aria-label="Nombre del cliente" />
+            <datalist id="clientes"></datalist>
+          </div>
           <div class="cobro-acciones">
             <select id="metodo" aria-label="Método de pago"></select>
             <button id="cobrar" disabled>Cobrar</button>

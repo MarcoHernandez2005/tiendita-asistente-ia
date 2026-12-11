@@ -1,6 +1,6 @@
-import { CONFIG, METODOS_PAGO, BOTONES_RAPIDOS, PIN } from './config.js';
+import { CONFIG, METODOS_PAGO, BOTONES_RAPIDOS } from './config.js';
 import { guardarVenta, ventasPendientes, todasLasVentas } from './db.js';
-import { sincronizarVentas, obtenerResumen } from './api.js';
+import { sincronizarVentas, obtenerResumen, pagarFiado, validarPin, despertarBackend } from './api.js';
 import { cargarCatalogo } from './catalogo.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -149,21 +149,43 @@ $('#carrito').addEventListener('click', (e) => {
   if (b) agregar(Number(b.dataset.id), Number(b.dataset.d));
 });
 
-$('#metodo').innerHTML = METODOS_PAGO.map((m) => `<option value="${m}">${m[0].toUpperCase() + m.slice(1)}</option>`).join('');
+$('#metodo').innerHTML = METODOS_PAGO.map((m) => `<option value="${m.valor}">${esc(m.etiqueta)}</option>`).join('');
+const etiquetaMetodo = (valor) => METODOS_PAGO.find((m) => m.valor === valor)?.etiqueta ?? valor;
+
+// Fiado: aparece un input rápido para el nombre, con sugerencias de clientes anteriores.
+$('#metodo').addEventListener('change', async () => {
+  const fiado = $('#metodo').value === 'fiado';
+  $('#fiado-cliente').hidden = !fiado;
+  if (!fiado) return;
+  const nombres = new Set((await todasLasVentas()).map((v) => v.cliente_nombre).filter(Boolean));
+  $('#clientes').innerHTML = [...nombres].map((n) => `<option value="${esc(n)}"></option>`).join('');
+  $('#cliente').focus();
+});
 
 $('#cobrar').addEventListener('click', async () => {
   const items = itemsCarrito();
   if (!items.length) return;
+  const metodo_pago = $('#metodo').value;
+  const cliente_nombre = $('#cliente').value.trim().replace(/\s+/g, ' ');
+  if (metodo_pago === 'fiado' && !cliente_nombre) {
+    toast('Escribe a quién se le fía');
+    $('#cliente').focus();
+    return;
+  }
   $('#cobrar').disabled = true;
   try {
-    const venta = await guardarVenta({ tienda_id: CONFIG.TIENDA_ID, metodo_pago: $('#metodo').value, items });
+    // guardarVenta genera el client_tx_id con crypto.randomUUID() y la deja como pendiente.
+    const venta = await guardarVenta({ tienda_id: CONFIG.TIENDA_ID, metodo_pago, items, cliente_nombre });
     carrito.clear();
+    $('#cliente').value = '';
+    $('#metodo').value = 'efectivo';
+    $('#fiado-cliente').hidden = true;
     await calcularMasVendidos();
     pintarCarrito();
     pintarProductos();
-    toast(`Venta guardada: ${dinero.format(venta.total)}`);
+    toast(`Venta guardada: ${dinero.format(venta.total)}${venta.cliente_nombre ? ` (fiado a ${venta.cliente_nombre})` : ''}`);
     await actualizarEstado();
-    intentarSync();
+    syncVentas();
   } catch (err) {
     console.error(err);
     toast('No se pudo guardar la venta');
@@ -180,7 +202,7 @@ async function pintarVentas() {
         (v) => `<li class="fila">
           <div class="texto">
             <span class="titulo num">${dinero.format(v.total)}</span>
-            <span class="meta">${hora.format(new Date(v.fecha))} · ${esc(v.metodo_pago)} · ${v.items.reduce((s, i) => s + i.cantidad, 0)}&nbsp;art.</span>
+            <span class="meta">${hora.format(new Date(v.fecha))} · ${esc(etiquetaMetodo(v.metodo_pago))}${v.cliente_nombre ? ` a ${esc(v.cliente_nombre)}` : ''} · ${v.items.reduce((s, i) => s + i.cantidad, 0)}&nbsp;art.</span>
           </div>
           <span class="chip ${v.sincronizada ? 'ok' : 'pend'}">${v.sincronizada ? 'Enviada' : 'Pendiente'}</span>
         </li>`
@@ -192,8 +214,13 @@ async function pintarVentas() {
 async function pintarResumen() {
   const cont = $('#resumen');
   cont.innerHTML = '<p class="vacio">Cargando…</p>';
+  // Si tarda, casi seguro es Render despertando.
+  const lento = setTimeout(() => {
+    if (cont.querySelector('.vacio')) cont.innerHTML = '<p class="vacio">Despertando el servidor, puede tardar hasta 1 minuto…</p>';
+  }, 4000);
   try {
     const { datos, actualizado, desdeCache } = await obtenerResumen();
+    clearTimeout(lento);
     const fila = (titulo, meta, valor) => `<li class="fila">
         <div class="texto"><span class="titulo">${esc(titulo)}</span><span class="meta">${meta}</span></div>
         <span class="valor num">${valor}</span>
@@ -214,14 +241,50 @@ async function pintarResumen() {
       <div class="section-head"><h2>Fiados pendientes</h2></div>
       <ul class="lista">${
         (datos.fiados_pendientes ?? [])
-          .map((f) => fila(f.cliente, `Hace ${f.dias} ${f.dias === 1 ? 'día' : 'días'}`, dinero.format(f.total_deuda)))
+          .map((f) => filaFiado(f, desdeCache))
           .join('') || '<li class="vacio">Nadie debe</li>'
       }</ul>`;
   } catch {
+    clearTimeout(lento);
     cont.innerHTML = '<p class="vacio">No hay conexión y todavía no hay un resumen guardado.</p>';
   }
 }
 $('#recargar-resumen').addEventListener('click', pintarResumen);
+
+function filaFiado(f, desdeCache) {
+  const dias = Number(f.dias ?? 0);
+  // Sin id no hay a quién mandarle el PATCH; sin red no se puede cobrar.
+  const puedeCobrar = f.id != null && !desdeCache;
+  return `<li class="fila">
+      <div class="texto">
+        <span class="titulo">${esc(f.cliente)}</span>
+        <span class="meta">Hace ${dias} ${dias === 1 ? 'día' : 'días'}</span>
+      </div>
+      <div class="derecha">
+        <span class="valor num">${dinero.format(f.total_deuda ?? 0)}</span>
+        ${puedeCobrar
+          ? `<button class="btn-pagar" data-fiado="${esc(f.id)}" data-cliente="${esc(f.cliente)}" data-monto="${Number(f.total_deuda ?? 0)}">Cobrar / Pagado</button>`
+          : ''}
+      </div>
+    </li>`;
+}
+
+// PATCH /api/fiados/{id}/pagar
+$('#resumen').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-fiado]');
+  if (!b) return;
+  if (!confirm(`¿${b.dataset.cliente} ya pagó ${dinero.format(Number(b.dataset.monto))}?`)) return;
+  b.disabled = true;
+  try {
+    await pagarFiado(b.dataset.fiado);
+    toast(`Fiado de ${b.dataset.cliente} liquidado`);
+    pintarResumen();
+  } catch (err) {
+    console.error(err);
+    toast(navigator.onLine ? 'No se pudo marcar como pagado' : 'Necesitas conexión para cobrar un fiado');
+    b.disabled = false;
+  }
+});
 
 // ---------- PIN del resumen ----------
 // Oculta el dinero de la caja a quien esté del otro lado del mostrador.
@@ -249,10 +312,24 @@ function reiniciarTimerPin() {
   timerPin = setTimeout(() => mostrarTab('vender'), PIN_INACTIVIDAD_MS);
 }
 
-$('#pin-form').addEventListener('submit', (e) => {
+let validandoPin = false;
+$('#pin-form').addEventListener('submit', async (e) => {
   if (e.submitter?.value === 'cancelar') return; // cierra el dialog sin abrir el resumen
   e.preventDefault();
-  if ($('#pin-input').value !== PIN) {
+  if (validandoPin) return;
+  const pin = $('#pin-input').value;
+  if (pin.length !== 4) return;
+  // POST /api/auth/pin (sin red se valida contra el último PIN aceptado, ver api.js).
+  validandoPin = true;
+  $('#pin-input').disabled = true;
+  let ok = false;
+  try {
+    ok = await validarPin(pin);
+  } finally {
+    validandoPin = false;
+    $('#pin-input').disabled = false;
+  }
+  if (!ok) {
     $('#pin-error').hidden = false;
     $('#pin-input').value = '';
     $('#pin-input').focus();
@@ -283,7 +360,7 @@ async function actualizarEstado() {
   $('#sync').disabled = n === 0;
 }
 
-async function intentarSync({ avisar = false } = {}) {
+async function syncVentas({ avisar = false } = {}) {
   if (!navigator.onLine) {
     if (avisar) toast('Sin conexión. Se enviará al volver la red');
     return;
@@ -299,10 +376,11 @@ async function intentarSync({ avisar = false } = {}) {
   if (!$('#panel-ventas').hidden) pintarVentas();
 }
 
-$('#sync').addEventListener('click', () => intentarSync({ avisar: true }));
-window.addEventListener('online', () => intentarSync());
+// Botón "Enviar (N)" + envío automático al volver la red.
+$('#sync').addEventListener('click', () => syncVentas({ avisar: true }));
+window.addEventListener('online', syncVentas);
 window.addEventListener('offline', actualizarEstado);
-setInterval(() => intentarSync(), CONFIG.SYNC_INTERVAL_MS);
+setInterval(() => syncVentas(), CONFIG.SYNC_INTERVAL_MS);
 
 // ---------- Arranque ----------
 if ('serviceWorker' in navigator) {
@@ -310,7 +388,8 @@ if ('serviceWorker' in navigator) {
 }
 pintarProductos();
 pintarCarrito();
-actualizarEstado().then(() => intentarSync());
+if (navigator.onLine) despertarBackend();
+actualizarEstado().then(() => syncVentas());
 
 Promise.all([cargarCatalogo(alActualizarCatalogo), calcularMasVendidos()])
   .then(([lista]) => alActualizarCatalogo(lista))

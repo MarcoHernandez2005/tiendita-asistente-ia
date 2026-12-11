@@ -7,7 +7,7 @@ Punto de venta **offline** y **corte diario por WhatsApp con IA** para tiendas d
 | Bot de WhatsApp (tienda de prueba) | [+52 1 55 7367 6213](https://wa.me/5215573676213) |
 | Backend (Render) | https://tiendita-backend-api.onrender.com · Swagger en [`/docs`](https://tiendita-backend-api.onrender.com/docs) |
 | PWA (Render) | https://tiendita-pwa.onrender.com/ |
-| Video demostrativo | **[POR COMPLETAR: enlace, máx. 5 min]** |
+| Video demostrativo | [Google Drive](https://drive.google.com/drive/folders/1a1mgpwwU01Xb15CqAYouNMA_aDU22AI7?usp=sharing) |
 
 > El backend usa el plan gratuito de Render: se duerme tras 15 min sin uso y tarda ~50 s en despertar. Abre `/health` antes de probar.
 
@@ -135,7 +135,9 @@ Resultados completos en [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md).
 
 ## Evidencias
 
-**[POR COMPLETAR: capturas de la PWA (Vender, Ventas, Resumen) y de la conversación con el bot, o enlace al video.]**
+Video demostrativo (PWA en modo avión, sincronización, corte por WhatsApp y resumen con PIN): [Google Drive](https://drive.google.com/drive/folders/1a1mgpwwU01Xb15CqAYouNMA_aDU22AI7?usp=sharing).
+
+Pruebas registradas en [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md); todas se aprobaron en la prueba integral del 10 de diciembre de 2026.
 
 ## Equipo
 

@@ -53,6 +53,9 @@ Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de Wha
 
 
 
+* **Backend API (Render):** `https://tiendita-backend-api.onrender.com`
+* **PWA Offline-First (Vercel/Netlify):** `[]`
+
 
 ## Entorno de desarrollo con Nix (`shell.nix`)
 

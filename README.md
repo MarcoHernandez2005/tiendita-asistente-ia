@@ -54,7 +54,40 @@ Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de Wha
 
 
 
+## Entorno de desarrollo con Nix (`shell.nix`)
+
+Con Nix no hace falta instalar Python ni Node a mano:
+
+```bash
+cd tiendita-asistente-ia
+cp .env.example .env      # pon tu DATABASE_URL real
+nix-shell                 # o: nix develop
+```
+
+El shell deja listos Python 3.11, Node 22, `curl`, `jq`, `psql` y `ngrok`, crea o
+actualiza `.venv` con `backend/requirements.txt` y las dependencias del bot
+(`google-genai`, `requests`), y carga `.env`.
+
+Comandos disponibles dentro del shell:
+
+| Comando | Qué hace |
+|---|---|
+| `backend` | FastAPI en `http://localhost:8000` (Swagger en `/docs`) |
+| `pwa` | PWA en `http://localhost:5173` con proxy `/api` al backend local |
+| `pwa-build` | build estático en `pwa-frontend/dist` (respeta `VITE_API_URL`) |
+| `bot` | webhook de WhatsApp + Gemini en el puerto `3000` |
+| `tunnel` | `ngrok http 3000` para el webhook de Meta |
+| `seed` | puebla la BD (tienda 1 + 100 productos) |
+| `health` | consulta `/health` |
+| `setup` | reinstala las dependencias de `.venv` |
+| `sync-catalogo` | copia el catálogo de `docs/` a la PWA |
+
+Con flakes: `git add shell.nix flake.nix flake.lock` (Nix solo ve archivos
+versionados) y después `nix develop`. El paquete `ngrok` es *unfree*, por eso el
+`shell.nix` habilita `allowUnfree` únicamente para este entorno.
+
 ---
+
 Repo en construcción:
 ```
   ,-.       _,---._ __  / \

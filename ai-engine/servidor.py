@@ -6,18 +6,35 @@ import os
 import json
 
 
-GEMINI_API_KEY = "api de gemini"  # Reemplaza con tu API Key de Gemini
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Las claves y números se leen del archivo .env de la raíz del repo (ver .env.example).
+# Nunca escribas aquí valores reales: .env está en .gitignore y este archivo no.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+
+def variable_requerida(nombre):
+    valor = os.getenv(nombre, "").strip()
+    if not valor:
+        raise RuntimeError(f"Falta {nombre} en el archivo .env (copia .env.example y llénalo)")
+    return valor
+
+
+GEMINI_API_KEY = variable_requerida("AI_API_KEY")
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-#
-META_ACCESS_TOKEN = "token de meta"  
-META_PHONE_NUMBER_ID = "1465529569982895"
+# WhatsApp Cloud API (Meta)
+META_ACCESS_TOKEN = variable_requerida("WHATSAPP_TOKEN")
+META_PHONE_NUMBER_ID = variable_requerida("WHATSAPP_PHONE_ID")
 
-# 3. URL DEL BACKEND DE MARCO
-BACKEND_URL = "https://tiendita-backend-api.onrender.com/api/cortes/lote"
+# URL del backend de Marco
+BACKEND_URL = os.getenv(
+    "BACKEND_CORTES_URL", "https://tiendita-backend-api.onrender.com/api/cortes/lote"
+)
 
-# Número de teléfono de prueba para el backend (el que usa Marco)
-TELEFONO_TIENDA = "525573676213"
+# Número de WhatsApp de la tienda registrado en el backend (tiendas.whatsapp_numero)
+TELEFONO_TIENDA = variable_requerida("TELEFONO_TIENDA")
 
 app = FastAPI()
 

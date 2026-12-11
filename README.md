@@ -1,94 +1,155 @@
-**Bot WhatsApp (chat):** [+5215573676213](https://wa.me/5215573676213)
+# Tiendita Asistente IA
 
-## Problema y Viabilidad
+Punto de venta **offline** y **corte diario por WhatsApp con IA** para tiendas de barrio.
 
-Las tienditas manejan ventas rápidas, fiados, pagos a proveedores y zonas con señal inestable. Depender de internet constante o capturar cierres manuales uno por uno retrasa la operación diaria.
+| | |
+|---|---|
+| Bot de WhatsApp (tienda de prueba) | [+52 1 55 7367 6213](https://wa.me/5215573676213) |
+| Backend (Render) | https://tiendita-backend-api.onrender.com · Swagger en [`/docs`](https://tiendita-backend-api.onrender.com/docs) |
+| PWA (Render) | https://tiendita-pwa.onrender.com/ |
+| Video demostrativo | **[POR COMPLETAR: enlace, máx. 5 min]** |
 
-### Comparativa frente a Treinta, Kyte y Lupita
+> El backend usa el plan gratuito de Render: se duerme tras 15 min sin uso y tarda ~50 s en despertar. Abre `/health` antes de probar.
 
-| Criterio | Treinta / Kyte | Lupita / Chatbots Tradicionales | Asistente IA para Tienditas (`tiendita-asistente-ia`) |
-| :--- | :--- | :--- | :--- |
-| **Modo sin conexión** | Limitado o dependiente de red/sesión | Sin operación offline | **PWA Offline-First** con Service Worker e IndexedDB y sincronización deduplicada (`client_tx_id`) |
-| **Cierre diario** | Captura manual campo por campo | Flujos guiados o respuestas genéricas | **WhatsApp multimodal** (foto de hoja de corte + nota de voz) hacia JSON estructurado con confirmación ante baja confianza |
-| **Fiados y stock** | Registro separado sin alerta de compra | Sin cálculo de reposición | **Corte diario integrado** con cartera de fiados (`PATCH /api/fiados/{id}/pagar`) y alertas de stock bajo (`stock_actual <= stock_minimo`) |
-| **Costo operativo** | Planes o comisiones por funciones | Costo por interacción continua | **Corte por lote al cierre** para concentrar llamadas de IA/API y cuidar los márgenes de la tienda |
+## Objetivo
 
-### Viabilidad con Tarifas de Meta (Octubre 2026)
-Enviar mensajes proactivos o de plantilla por cada evento encarece el uso de WhatsApp Cloud API. Al consolidar el cierre en **cortes por lote** y enviar **una sola respuesta consolidada** (resumen guardado, alerta de stock bajo con sugerencia de pedido y enlace a la PWA), se reduce el volumen de mensajes salientes y el modelo resulta viable para comercios de margen ajustado.
+Que el tendero registre sus ventas **aunque no tenga internet** y cierre su día mandando por WhatsApp **una foto de su hoja de corte o una nota de voz**. El sistema extrae ventas, gastos y fiados con IA, los guarda y le devuelve su ganancia estimada, los productos por agotarse y quién le debe.
 
----
+## Funcionalidades
 
-## Diagrama de Arquitectura
+- **PWA offline (Vender / Ventas / Resumen):** catálogo de 100 productos, búsqueda por nombre, proveedor o código de barras (lector + Enter), botones rápidos con lo más vendido, cobro en efectivo, digital o fiado.
+- **Sincronización sin duplicados:** las ventas se guardan en IndexedDB con un `client_tx_id` (UUID) y se envían al volver la red, al abrir la app, cada 30 s o con **Enviar (N)**.
+- **Inventario:** descuento de stock al sincronizar y alertas de stock bajo con cantidad sugerida.
+- **Fiados:** agrupados por cliente sin importar mayúsculas o espacios, y liquidación con **Cobrar / Pagado**.
+- **Resumen protegido con PIN:** ventas del día, efectivo, pagos digitales, stock bajo y fiados. Se bloquea al cambiar de pestaña, minimizar o tras 2 min sin uso.
+- **Bot de WhatsApp + Gemini:** foto o nota de voz → JSON (`ventas_totales`, `gastos`, `fiados`, `confianza`). Si la confianza es menor a 0.85, pide revisar; si el tema no es de la tienda, lo rechaza.
 
-```text
-[Mostrador (Modo Offline / Online)]               [Cierre de Jornada (WhatsApp)]
-                 |                                             |
-                 v                                             v
-+------------------------------------+          +------------------------------------+
-| PWA Offline-First (Vercel/Netlify) |          | WhatsApp Cloud API (Webhook)       |
-| Service Worker + IndexedDB         |          | Recibe Foto (OCR) o Nota de Voz    |
-| client_tx_id + PIN (4 dígitos)     |          +------------------------------------+
-+------------------------------------+                         |
-                 |                                             v
-                 | POST /api/ventas/sync                +------------------------------------+
-                 | GET  /api/productos/1                | Pipeline IA Multimodal             |
-                 | GET  /api/resumen/1                  | Devuelve JSON + confianza (<0.85   |
-                 | PATCH /api/fiados/{id}/pagar         | pide confirmación Sí/Corregir)     |
-                 | POST /api/auth/pin                   +------------------------------------+
-                 v                                             |
-+--------------------------------------------------------------+
-| Backend API HTTPS (Render)                                   |
-| /api/productos/1, /api/ventas/sync, /api/cortes/lote,        |
-| /api/resumen/1, /api/fiados/{id}/pagar, /api/auth/pin        |
-+--------------------------------------------------------------+
-                 |
-                 v
-+--------------------------------------------------------------+
-| PostgreSQL (Supabase)                                        |
-| tiendas, productos, ventas, venta_items, fiados,             |
-| cortes_diarios                                               |
-+--------------------------------------------------------------+
+## Arquitectura
 
-
-
-
-
-
-## Entorno de desarrollo con Nix (`shell.nix`)
-
-Con Nix no hace falta instalar Python ni Node a mano:
-
-```bash
-cd tiendita-asistente-ia
-cp .env.example .env      # pon tu DATABASE_URL real
-nix-shell                 # o: nix develop
+```
+[PWA (pwa-frontend/) · Render] ──HTTPS──▶ [Backend FastAPI (backend/) · Render] ──TLS──▶ [PostgreSQL · Supabase]
+                                                       ▲
+[WhatsApp] ─▶ Meta Cloud API ─▶ [Bot ai-engine/servidor.py + Gemini] ── POST /api/cortes/lote
 ```
 
-El shell deja listos Python 3.11, Node 22, `curl`, `jq`, `psql` y `ngrok`, crea o
-actualiza `.venv` con `backend/requirements.txt` y las dependencias del bot
-(`google-genai`, `requests`), y carga `.env`.
-
-Comandos disponibles dentro del shell:
-
-| Comando | Qué hace |
+| Carpeta | Contenido |
 |---|---|
-| `backend` | FastAPI en `http://localhost:8000` (Swagger en `/docs`) |
-| `pwa` | PWA en `http://localhost:5173` con proxy `/api` al backend local |
-| `pwa-build` | build estático en `pwa-frontend/dist` (respeta `VITE_API_URL`) |
-| `bot` | webhook de WhatsApp + Gemini en el puerto `3000` |
-| `tunnel` | `ngrok http 3000` para el webhook de Meta |
-| `seed` | puebla la BD (tienda 1 + 100 productos) |
-| `health` | consulta `/health` |
-| `setup` | reinstala las dependencias de `.venv` |
-| `sync-catalogo` | copia el catálogo de `docs/` a la PWA |
+| `backend/` | `main.py` (API), `seed.py` (tienda 1 + 100 productos), `requirements.txt` |
+| `pwa-frontend/` | PWA sin dependencias (HTML + módulos ES + service worker), `build.mjs`, `serve.py`, `vercel.json` (opcional) |
+| `ai-engine/` | `servidor.py` (webhook WhatsApp + Gemini), `prompts.md` |
+| `docs/` | catálogo, hoja de corte imprimible, checklist de QA, guion del video |
+| `db/schema.sql` | estructura de la base de datos |
+| `API_CONTRACT.md` | contrato JSON entre componentes |
 
-Con flakes: `git add shell.nix flake.nix flake.lock` (Nix solo ve archivos
-versionados) y después `nix develop`. El paquete `ngrok` es *unfree*, por eso el
-`shell.nix` habilita `allowUnfree` únicamente para este entorno.
+## Tecnologías
+
+Python 3.11 · FastAPI · Uvicorn · Pydantic · psycopg2 · PostgreSQL (Supabase) · HTML/CSS/JavaScript (IndexedDB, Service Worker, Web Crypto) · Node 18+ (solo para el build) · WhatsApp Cloud API (Meta) · Gemini API (`google-genai`) · Render · ngrok · Nix (opcional).
+
+## Requisitos previos
+
+- Git, Python 3.11+, Node 18+ y Chrome.
+- Una base PostgreSQL (por ejemplo, un proyecto gratuito de Supabase).
+- Solo para el bot: cuenta de Meta for Developers con WhatsApp Cloud API, clave de Gemini y ngrok (o un hosting con HTTPS).
+- Opcional: Nix (`nix-shell` deja todo listo; ver más abajo).
+
+## Instalación y configuración
+
+```bash
+git clone https://github.com/MarcoHernandez2005/tiendita-asistente-ia.git
+cd tiendita-asistente-ia
+cp .env.example .env          # editar con valores propios; .env NO se sube
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r backend/requirements.txt
+```
+
+### Variables de entorno (`.env.example`)
+
+| Variable | Uso |
+|---|---|
+| `DATABASE_URL` | Cadena de conexión de PostgreSQL (Supabase → *Project Settings → Database*). |
+| `WHATSAPP_TOKEN` | Token de acceso de WhatsApp Cloud API (bot). |
+| `WHATSAPP_PHONE_ID` | ID del número de WhatsApp en Meta (bot). |
+| `TELEFONO_TIENDA` | Número de WhatsApp de la tienda tal como está en `tiendas.whatsapp_numero` (bot). |
+| `AI_API_KEY` | Clave de la API de Gemini (bot). |
+| `BACKEND_CORTES_URL` | Opcional. URL de `/api/cortes/lote`; por defecto, la de Render. |
+| `JWT_OR_PIN_SECRET` | Reservada para autenticación futura. |
+
+Nunca subas credenciales reales: el bot y el backend las leen solo del `.env`. Si falta una variable del bot, `servidor.py` no arranca y dice cuál.
+
+### Base de datos
+
+```bash
+psql "$DATABASE_URL" -f db/schema.sql   # crea las 6 tablas
+python backend/seed.py                  # tienda 1 "Tiendita La Esquina" (PIN 1234) + 100 productos
+```
+
+En Supabase también puedes pegar `db/schema.sql` en el *SQL Editor*.
+
+## Ejecución
+
+```bash
+# Backend → http://localhost:8000/docs
+cd backend && uvicorn main:app --reload --port 8000
+
+# PWA (otra terminal) → http://localhost:5173 (proxy /api al backend)
+cd pwa-frontend && python3 serve.py --api http://localhost:8000
+
+# Build de producción (lo mismo que hace el despliegue)
+cd pwa-frontend && VITE_API_URL=https://tiendita-backend-api.onrender.com node build.mjs
+
+# Bot de WhatsApp (puerto 3000) + túnel
+pip install google-genai requests
+python ai-engine/servidor.py
+ngrok http 3000   # Meta → WhatsApp → Configuración → Webhook: https://<ngrok>/webhook, campo "messages"
+```
+
+Con Nix: `nix-shell` y luego los comandos `backend`, `pwa`, `pwa-build`, `bot`, `tunnel`, `seed`, `health`.
+
+### Despliegue
+
+- **Backend (Render):** Web Service con raíz `backend/`, comando `uvicorn main:app --host 0.0.0.0 --port $PORT` y variable `DATABASE_URL`.
+- **PWA (Render, Static Site):** raíz `pwa-frontend`, *Build Command* `node build.mjs`, *Publish Directory* `dist` y variable `VITE_API_URL` (sin `/` final).
+
+## Endpoints
+
+| Método | Ruta | Uso |
+|---|---|---|
+| GET | `/health` | Estado / despertar |
+| GET | `/api/productos/{tienda_id}` | Catálogo |
+| POST | `/api/ventas/sync` | Ventas de la PWA (ignora `client_tx_id` repetidos) |
+| POST | `/api/cortes/lote` | Corte diario del bot |
+| GET | `/api/resumen/{tienda_id}` | Tablero del día |
+| PATCH | `/api/fiados/{id}/pagar` | Liquida los fiados del cliente |
+| POST | `/api/auth/pin` | Valida el PIN (401 si es incorrecto) |
+
+Ejemplos de cuerpo y respuesta en [`API_CONTRACT.md`](API_CONTRACT.md).
+
+## Pruebas rápidas
+
+1. `GET /health` → `{"status":"ok"}`.
+2. PWA en modo avión → 2 ventas → aparecen *Pendiente* → quitar modo avión → *Enviada*.
+3. Resumen con PIN `0000` (rechaza) y `1234` (muestra datos).
+4. Mandar `hola` y luego una foto de `docs/hoja_de_corte.html` al bot.
+
+Resultados completos en [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md).
+
+## Evidencias
+
+**[POR COMPLETAR: capturas de la PWA (Vender, Ventas, Resumen) y de la conversación con el bot, o enlace al video.]**
+
+## Equipo
+
+| Integrante | Responsabilidades |
+|---|---|
+| Marco Antonio Hernández Torres | Backend FastAPI, base de datos (Supabase), despliegue en Render |
+| Libni Jael Morales Silva | Bot de WhatsApp, prompts e integración con Gemini |
+| Darshan Israel Perez Servin | PWA offline, sincronización, despliegue de la PWA en Render, entorno Nix |
+| Edgar Felipe Campos Mendoza | QA, catálogo, hoja de corte, README y video |
+
+Proyecto final de **Administración de Empresas de Software**.
 
 ---
 
-Repo en construcción:
 ```
   ,-.       _,---._ __  / \
  /  )    .-'       `./ /   \
